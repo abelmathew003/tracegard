@@ -13,8 +13,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isProd = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT || 5173);
 const HOST = process.env.HOST || '127.0.0.1';
-const BACKEND_HOST = process.env.BACKEND_HOST || '127.0.0.1';
-const BACKEND_PORT = Number(process.env.BACKEND_PORT || 8000);
+const BACKEND_URL = new URL(process.env.BACKEND_URL || 'http://127.0.0.1:8000');
+const BACKEND_HOST = process.env.BACKEND_HOST || BACKEND_URL.hostname;
+const BACKEND_PORT = Number(
+  process.env.BACKEND_PORT || BACKEND_URL.port || (BACKEND_URL.protocol === 'https:' ? 443 : 80)
+);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

@@ -1,0 +1,9 @@
+# Full local research, scientific preprocessing, and Playwright bot simulation dependencies
+-r requirements.txt
+uvicorn[standard]==0.32.1
+websockets==13.1
+pandas==2.2.3
+numpy==1.26.4
+scipy==1.14.1
+playwright==1.49.0
+pytest==8.3.4

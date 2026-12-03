@@ -119,11 +119,14 @@ cd TraceGuard/backend
 
 ---
 
-## Deploying to Vercel (SSR + Serverless FastAPI)
+## Deploying to Vercel (Multi-Service SSR + FastAPI)
 
-TraceGuard is pre-configured for **Vercel** via [`vercel.json`](vercel.json), [`api/ssr.mjs`](api/ssr.mjs), [`api/index.py`](api/index.py), and the lightweight root [`requirements.txt`](requirements.txt):
+TraceGuard is configured for **Vercel Services** via [`vercel.json`](vercel.json):
 
-1. Import `abelmathew003/tracegard` into Vercel (keep the **Root Directory** as `.`).
+- **`frontend`** (`root: "frontend"`, `framework: "express"`, `entrypoint: "index.js"`): Builds the Vite client bundle into `public/assets` and the Vite SSR bundle into `dist/server/entry-server.js`, rendering `/`, `/consent`, `/collect`, and `/admin` server-side and hydrating on the client. Includes a service binding (`BACKEND_URL`) to `backend`.
+- **`backend`** (`root: "backend"`, `framework: "fastapi"`, `entrypoint: "main:app"`): Serves `/api/*` using the lightweight [`backend/requirements.txt`](backend/requirements.txt) dependencies. For full local ML preprocessing (`pandas`, `numpy`, `scipy`) and Playwright bot automation, also install [`backend/requirements-ml.txt`](backend/requirements-ml.txt).
+
+1. Import `abelmathew003/tracegard` into Vercel as a multi-service project from the repository root (`.`).
 2. Add the following **Environment Variables** in Vercel Project Settings:
    - `SUPABASE_URL`
    - `SUPABASE_ANON_KEY`
@@ -131,8 +134,5 @@ TraceGuard is pre-configured for **Vercel** via [`vercel.json`](vercel.json), [`
    - `ADMIN_USERNAME`
    - `ADMIN_PASSWORD`
    - `JWT_SECRET_KEY`
-3. Deploy:
-   - Page routes (`/`, `/consent`, `/collect`, `/admin`) are **server-side rendered (SSR)** via [`api/ssr.mjs`](api/ssr.mjs) and hydrated on the client.
-   - Backend API endpoints (`/api/*`) run on FastAPI via [`api/index.py`](api/index.py) with REST batch telemetry and CSV/JSON/Metadata exports.
-   - *(Note: Headless Playwright bot simulations require Chromium and should be run against your deployed Vercel URL using `python scripts/run_bot_simulation.py --frontend-url https://your-app.vercel.app`.)*
+3. Deploy (or test locally with `vercel dev`). *(Headless Playwright bot simulations require Chromium and should be run against your deployed URL using `python scripts/run_bot_simulation.py --frontend-url https://your-app.vercel.app`.)*
 
