@@ -235,12 +235,21 @@ def _ingest_event_batch(session_id: str, batch: EventBatchIn) -> Dict[str, int]:
     }
 
 
+def _is_playwright_available() -> bool:
+    try:
+        import playwright  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 @app.get("/api/health")
 def health_check() -> Dict[str, Any]:
     return {
         "status": "ok",
         "service": "TraceGuard API",
         "database": check_database_health(),
+        "playwright_available": _is_playwright_available(),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 

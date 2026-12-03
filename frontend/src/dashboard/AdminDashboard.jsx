@@ -71,6 +71,7 @@ export default function AdminDashboard() {
   const [sessions, setSessions] = useState([]);
   const [botRuns, setBotRuns] = useState([]);
   const [dbHealth, setDbHealth] = useState(null);
+  const [playwrightAvailable, setPlaywrightAvailable] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -84,6 +85,7 @@ export default function AdminDashboard() {
   const [botCount, setBotCount] = useState(1);
   const [runningBot, setRunningBot] = useState(false);
   const [botNotice, setBotNotice] = useState('');
+  const [webBotIframeSrc, setWebBotIframeSrc] = useState('');
 
   // Export State
   const [exportLabel, setExportLabel] = useState('ALL');
@@ -117,6 +119,9 @@ export default function AdminDashboard() {
       ]);
 
       if (healthRes?.database) setDbHealth(healthRes.database);
+      if (typeof healthRes?.playwright_available === 'boolean') {
+        setPlaywrightAvailable(healthRes.playwright_available);
+      }
       setStats(statsRes);
       setSessions(sessionsRes.sessions || []);
       setBotRuns(runsRes.runs || []);
@@ -148,26 +153,94 @@ export default function AdminDashboard() {
     return () => clearInterval(timer);
   }, [authenticated, botRuns, fetchAllDashboardData]);
 
+  function runSingleWebBotInIframe(simType, runIndex, totalRuns) {
+    return new Promise((resolve, reject) => {
+      const nonce = `${Date.now()}-${runIndex}`;
+      const url = `/collect?bot_mode=1&sim_type=${encodeURIComponent(simType)}&auto_run=1&embed=1&run=${nonce}`;
+
+      const handleMessage = (event) => {
+        if (event.origin !== window.location.origin) return;
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'TRACEGUARD_BOT_PROGRESS') {
+          setBotNotice(
+            `Web Bot (${runIndex + 1}/${totalRuns} • ${simType}): ${msg.progress?.message || 'Running...'}`
+          );
+        } else if (msg.type === 'TRACEGUARD_BOT_COMPLETE') {
+          window.removeEventListener('message', handleMessage);
+          setWebBotIframeSrc('');
+          resolve(msg.result);
+        } else if (msg.type === 'TRACEGUARD_BOT_ERROR') {
+          window.removeEventListener('message', handleMessage);
+          setWebBotIframeSrc('');
+          reject(new Error(msg.message || 'Web bot execution failed.'));
+        }
+      };
+
+      window.addEventListener('message', handleMessage);
+      setWebBotIframeSrc(url);
+    });
+  }
+
   async function handleRunBotSimulation() {
     setRunningBot(true);
     setBotNotice('');
+    const countNum = Math.max(1, Math.min(5, Number(botCount) || 1));
+
     try {
-      const res = await apiRequest('/api/admin/bots/run', {
-        method: 'POST',
-        auth: true,
-        body: JSON.stringify({
-          simulation_type: selectedBotType,
-          count: Number(botCount),
-          frontend_url: window.location.origin,
-        }),
-      });
+      if (playwrightAvailable) {
+        const res = await apiRequest('/api/admin/bots/run', {
+          method: 'POST',
+          auth: true,
+          body: JSON.stringify({
+            simulation_type: selectedBotType,
+            count: countNum,
+            frontend_url: window.location.origin,
+          }),
+        });
+        setBotNotice(
+          `Queued ${res.run_ids.length} Playwright simulation(s) for '${res.simulation_type}'. Refreshing status...`
+        );
+        await fetchAllDashboardData();
+        return;
+      }
+
+      // Serverless / Web deployment mode: execute automated bot directly in live DOM iframe
+      const completedIds = [];
+      for (let i = 0; i < countNum; i += 1) {
+        setBotNotice(`Initializing Web Bot ${i + 1}/${countNum} (${selectedBotType})...`);
+        const result = await runSingleWebBotInIframe(selectedBotType, i, countNum);
+        const sid = result?.session?.session_id;
+        if (sid) completedIds.push(sid);
+        await fetchAllDashboardData();
+      }
       setBotNotice(
-        `Queued ${res.run_ids.length} Playwright simulation(s) for '${res.simulation_type}'. Refreshing status...`
+        `Completed ${completedIds.length} automated '${selectedBotType}' bot session(s): ${completedIds.join(', ')}`
       );
-      await fetchAllDashboardData();
     } catch (err) {
+      if (err.status === 501) {
+        // Fallback to in-browser runner if server reports Playwright unavailable
+        try {
+          const completedIds = [];
+          for (let i = 0; i < countNum; i += 1) {
+            setBotNotice(`Initializing Web Bot ${i + 1}/${countNum} (${selectedBotType})...`);
+            const result = await runSingleWebBotInIframe(selectedBotType, i, countNum);
+            const sid = result?.session?.session_id;
+            if (sid) completedIds.push(sid);
+            await fetchAllDashboardData();
+          }
+          setBotNotice(
+            `Completed ${completedIds.length} automated '${selectedBotType}' bot session(s): ${completedIds.join(', ')}`
+          );
+          return;
+        } catch (webErr) {
+          setBotNotice(`Bot simulation failed: ${webErr.message}`);
+          return;
+        }
+      }
       setBotNotice(`Failed to trigger bot simulation: ${err.message}`);
     } finally {
+      setWebBotIframeSrc('');
       setRunningBot(false);
     }
   }
@@ -451,22 +524,27 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {/* Controlled Playwright Bot Simulation Runner */}
+      {/* Controlled Automated Bot Simulation Runner */}
       <div className="tg-card p-6 border-amber-500/25">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
           <div>
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
               <Bot className="w-5 h-5 text-amber-400" />
-              Controlled Automated Bot Simulation Runner (Playwright)
+              Controlled Automated Bot Simulation Runner (
+              {playwrightAvailable ? 'Playwright' : 'Live Web Browser Bot'})
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Executes headless Chromium across the live collection tasks. Sessions are tagged{' '}
-              <code className="text-amber-300">BOT</code> / <code className="text-amber-300">SCRIPTED_BOT</code>.
+              {playwrightAvailable
+                ? 'Executes headless Chromium across the live collection tasks.'
+                : 'Executes real automated DOM interactions across all 7 tasks directly in-browser.'}{' '}
+              Sessions are tagged <code className="text-amber-300">BOT</code> /{' '}
+              <code className="text-amber-300">SCRIPTED_BOT</code>.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <select
+              data-testid="bot-type-select"
               value={selectedBotType}
               onChange={(e) => setSelectedBotType(e.target.value)}
               className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
@@ -489,20 +567,34 @@ export default function AdminDashboard() {
 
             <button
               type="button"
+              data-testid="run-bot-btn"
               onClick={handleRunBotSimulation}
               disabled={runningBot}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs disabled:opacity-50 transition-colors"
             >
               <Play className="w-3.5 h-3.5" />
-              {runningBot ? 'Queueing...' : 'Run Bot Simulation'}
+              {runningBot ? 'Running Bot...' : 'Run Bot Simulation'}
             </button>
           </div>
         </div>
 
         {botNotice && (
-          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs mb-4">
+          <div
+            data-testid="bot-runner-notice"
+            className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs mb-4"
+          >
             {botNotice}
           </div>
+        )}
+
+        {webBotIframeSrc && (
+          <iframe
+            title="TraceGuard Web Bot Runner"
+            src={webBotIframeSrc}
+            width={1280}
+            height={800}
+            className="fixed -left-[9999px] top-0 w-[1280px] h-[800px] opacity-0 pointer-events-none"
+          />
         )}
 
         {botRuns.length > 0 && (

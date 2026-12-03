@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import TelemetryHUD from '../components/TelemetryHUD';
+import { runInBrowserBotTasks } from '../trackers/inBrowserBotRunner';
 import { SessionManager } from '../trackers/sessionManager';
 
 const TASKS = [
@@ -85,6 +86,8 @@ export default function CollectionTasksPage() {
 
   const isBotMode = searchParams.get('bot_mode') === '1';
   const botSimType = searchParams.get('sim_type') || 'straight_line';
+  const autoRunBot = searchParams.get('auto_run') === '1';
+  const isEmbedMode = searchParams.get('embed') === '1';
 
   const [session, setSession] = useState(() => {
     if (isBotMode) return null;
@@ -129,6 +132,9 @@ export default function CollectionTasksPage() {
 
   const sessionManagerRef = useRef(null);
   const typingInputRef = useRef(null);
+  const autoBotStartedRef = useRef(false);
+  const autoBotRunningRef = useRef(false);
+  const [autoBotProgress, setAutoBotProgress] = useState(null);
 
   const [randomPositions, setRandomPositions] = useState([
     { left: '16%', top: '20%' },
@@ -226,14 +232,62 @@ export default function CollectionTasksPage() {
           simulation_type: botSimType,
           consent_given: true,
           age_confirmed: true,
-          metadata: { controlled_playwright_simulation: true },
+          metadata: {
+            controlled_bot_simulation: true,
+            runner: autoRunBot ? 'in_browser_dom_bot' : 'playwright_chromium',
+          },
         }),
       });
       setSession(data.session);
     } catch (err) {
-      setError(err.message || 'Failed to initialize bot simulation session.');
+      const msg = err.message || 'Failed to initialize bot simulation session.';
+      setError(msg);
+      if (isEmbedMode && typeof window !== 'undefined' && window.parent !== window) {
+        window.parent.postMessage({ type: 'TRACEGUARD_BOT_ERROR', message: msg }, window.location.origin);
+      }
     }
   }
+
+  // Auto-initialize bot session when launched with ?bot_mode=1&auto_run=1
+  useEffect(() => {
+    if (!isBotMode || !autoRunBot || session || completedResult || autoBotStartedRef.current) return;
+    autoBotStartedRef.current = true;
+    handleStartBotSession();
+  }, [isBotMode, autoRunBot, session, completedResult]);
+
+  // Execute all 7 DOM bot tasks automatically once session is active
+  useEffect(() => {
+    if (!isBotMode || !autoRunBot || !session || completedResult || autoBotRunningRef.current) return;
+    autoBotRunningRef.current = true;
+    runInBrowserBotTasks({
+      simType: botSimType,
+      onProgress: (prog) => {
+        setAutoBotProgress(prog);
+        if (isEmbedMode && window.parent !== window) {
+          window.parent.postMessage(
+            { type: 'TRACEGUARD_BOT_PROGRESS', progress: prog, sessionId: session.session_id },
+            window.location.origin
+          );
+        }
+      },
+    }).catch((err) => {
+      const msg = err.message || 'In-browser bot execution failed.';
+      setError(msg);
+      if (isEmbedMode && window.parent !== window) {
+        window.parent.postMessage({ type: 'TRACEGUARD_BOT_ERROR', message: msg }, window.location.origin);
+      }
+    });
+  }, [isBotMode, autoRunBot, session, completedResult, botSimType, isEmbedMode]);
+
+  // Notify parent dashboard frame when embedded bot completes
+  useEffect(() => {
+    if (isEmbedMode && completedResult && typeof window !== 'undefined' && window.parent !== window) {
+      window.parent.postMessage(
+        { type: 'TRACEGUARD_BOT_COMPLETE', result: completedResult },
+        window.location.origin
+      );
+    }
+  }, [isEmbedMode, completedResult]);
 
   async function handleNextTask() {
     const manager = sessionManagerRef.current;
