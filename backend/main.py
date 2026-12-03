@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 import os
+import sys
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
+
+# Ensure backend directory is on sys.path across all ASGI/serverless runners (e.g. Vercel)
+_BACKEND_DIR = str(Path(__file__).resolve().parent)
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
 
 from fastapi import (
     BackgroundTasks,
@@ -16,6 +22,7 @@ from fastapi import (
     FastAPI,
     HTTPException,
     Query,
+    Request,
     Response,
     WebSocket,
     WebSocketDisconnect,
@@ -78,6 +85,15 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Ensure unhandled backend errors always return structured JSON with diagnostics."""
+    return JSONResponse(
+        status_code=500,
+        content={"detail": str(exc)},
+    )
 
 
 def _get_session_or_404(session_id: str) -> Dict[str, Any]:

@@ -8,24 +8,21 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { render as ssrRender } from './dist/server/entry-server.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
 let cachedTemplate = null;
-let cachedRender = null;
 
-async function getSsrRenderer() {
-  if (!cachedTemplate || !cachedRender) {
+function getTemplate() {
+  if (!cachedTemplate) {
     const tplPath = path.join(__dirname, 'dist', 'server', 'template.html');
-    const ssrPath = path.join(__dirname, 'dist', 'server', 'entry-server.js');
     cachedTemplate = fs.readFileSync(tplPath, 'utf-8');
-    const mod = await import(pathToFileURL(ssrPath).href);
-    cachedRender = mod.render;
   }
-  return { template: cachedTemplate, render: cachedRender };
+  return cachedTemplate;
 }
 
 function getBackendBaseUrl() {
@@ -77,10 +74,10 @@ app.use('/api', async (req, res) => {
 });
 
 // Server-Side Rendered React Routes
-app.get('*', async (req, res) => {
+app.get('*', (req, res) => {
   try {
-    const { template, render } = await getSsrRenderer();
-    const { html: appHtml } = render(req.originalUrl || '/');
+    const template = getTemplate();
+    const { html: appHtml } = ssrRender(req.originalUrl || '/');
     const fullHtml = template.replace('<!--ssr-outlet-->', appHtml);
     res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(fullHtml);
   } catch (err) {

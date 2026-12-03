@@ -70,6 +70,7 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [botRuns, setBotRuns] = useState([]);
+  const [dbHealth, setDbHealth] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -108,12 +109,14 @@ export default function AdminDashboard() {
       if (modalityFilter) queryParams.set('modality', modalityFilter);
       if (completedOnlyFilter) queryParams.set('completion_status', 'COMPLETED');
 
-      const [statsRes, sessionsRes, runsRes] = await Promise.all([
+      const [healthRes, statsRes, sessionsRes, runsRes] = await Promise.all([
+        apiRequest('/api/health').catch(() => null),
         apiRequest('/api/admin/stats', { auth: true }),
         apiRequest(`/api/admin/sessions?${queryParams.toString()}`, { auth: true }),
         apiRequest('/api/admin/bots/runs', { auth: true }),
       ]);
 
+      if (healthRes?.database) setDbHealth(healthRes.database);
       setStats(statsRes);
       setSessions(sessionsRes.sessions || []);
       setBotRuns(runsRes.runs || []);
@@ -245,9 +248,22 @@ export default function AdminDashboard() {
             TraceGuard Command Center
           </span>
           <h1 className="text-3xl font-bold text-white mt-1">Administrator Dashboard</h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Live Supabase PostgreSQL telemetry • Signed in as{' '}
-            <span className="text-cyan-300 font-mono">{adminUser?.username || 'admin'}</span>
+          <p className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-2">
+            <span>
+              Live Supabase PostgreSQL telemetry • Signed in as{' '}
+              <span className="text-cyan-300 font-mono">{adminUser?.username || 'admin'}</span>
+            </span>
+            {dbHealth && (
+              <span
+                className={`px-2 py-0.5 rounded-full font-mono text-[11px] border ${
+                  dbHealth.connected
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                    : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+                }`}
+              >
+                {dbHealth.connected ? 'Supabase Connected' : `Supabase Disconnected: ${dbHealth.error || 'Error'}`}
+              </span>
+            )}
           </p>
         </div>
 

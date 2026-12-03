@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict
 
-import bcrypt
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Query, status
@@ -22,20 +24,22 @@ JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "480"))
 
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 _RAW_ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "TraceGuardAdmin2026!")
-# Hash the configured password once at startup so verification always uses constant-time bcrypt
-ADMIN_PASSWORD_HASH: bytes = bcrypt.hashpw(_RAW_ADMIN_PASSWORD.encode("utf-8"), bcrypt.gensalt())
+_SALT = secrets.token_bytes(16)
+_ADMIN_PASSWORD_DK = hashlib.pbkdf2_hmac(
+    "sha256", _RAW_ADMIN_PASSWORD.encode("utf-8"), _SALT, 120000
+)
 
 security = HTTPBearer(auto_error=False)
 
 
 def verify_admin_credentials(username: str, password: str) -> bool:
-    """Verify administrator username and password securely."""
-    if username != ADMIN_USERNAME:
+    """Verify administrator username and password securely via constant-time PBKDF2."""
+    if not hmac.compare_digest(username, ADMIN_USERNAME):
         return False
-    try:
-        return bcrypt.checkpw(password.encode("utf-8"), ADMIN_PASSWORD_HASH)
-    except Exception:
-        return False
+    candidate = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), _SALT, 120000
+    )
+    return hmac.compare_digest(candidate, _ADMIN_PASSWORD_DK)
 
 
 def create_access_token(subject: str) -> Dict[str, Any]:

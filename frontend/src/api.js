@@ -37,11 +37,14 @@ export async function apiRequest(path, options = {}) {
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
+    const rawText = await res.text();
     try {
-      const errData = await res.json();
+      const errData = JSON.parse(rawText);
       message = errData.detail || message;
     } catch {
-      // ignore non-json error body
+      if (rawText && rawText.length < 240) {
+        message = `${message}: ${rawText}`;
+      }
     }
     const err = new Error(message);
     err.status = res.status;
