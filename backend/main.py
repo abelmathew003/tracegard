@@ -33,7 +33,13 @@ from fastapi.responses import JSONResponse
 
 from auth import create_access_token, require_admin, verify_admin_credentials
 from browser_tracker import normalize_browser_events
-from database import check_database_health, fetch_all_rows, get_supabase, insert_in_chunks
+from database import (
+    SupabaseConfigError,
+    check_database_health,
+    fetch_all_rows,
+    get_supabase,
+    insert_in_chunks,
+)
 from export import (
     build_complete_json_bundle,
     build_export_rows,
@@ -85,6 +91,12 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
+
+
+@app.exception_handler(SupabaseConfigError)
+async def supabase_config_exception_handler(request: Request, exc: SupabaseConfigError) -> JSONResponse:
+    """Return structured 503 JSON when Supabase env vars are not yet configured."""
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.exception_handler(Exception)

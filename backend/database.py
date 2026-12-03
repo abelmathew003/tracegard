@@ -20,6 +20,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
 
+class SupabaseConfigError(RuntimeError):
+    """Raised when required Supabase environment variables are missing."""
+
+
 @dataclass
 class SupabaseResponse:
     data: List[Dict[str, Any]]
@@ -209,7 +213,7 @@ def get_supabase() -> SupabaseRestClient:
             for name, val in [("SUPABASE_URL", url), ("SUPABASE_SERVICE_ROLE_KEY", key)]
             if not val
         ]
-        raise RuntimeError(
+        raise SupabaseConfigError(
             f"Missing required Supabase environment variable(s): {', '.join(missing)}. "
             "Add them in Vercel Project Settings -> Environment Variables (or TraceGuard/.env locally)."
         )
