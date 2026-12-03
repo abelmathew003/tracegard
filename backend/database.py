@@ -58,8 +58,37 @@ def fetch_all_rows(
     desc: bool = False,
     page_size: int = 1000,
 ) -> List[Dict[str, Any]]:
-    """Fetch all matching rows from a Supabase table using range pagination."""
+    """Fetch all matching rows from a Supabase table using range pagination.
+
+    Chunks large `in_filters` lists to avoid PostgREST URL length limits.
+    """
     sb = get_supabase()
+
+    # If an in_filter has many values (e.g. > 25 session_ids), chunk requests safely
+    if in_filters:
+        for col, vals in in_filters.items():
+            if not vals:
+                return []
+            if len(vals) > 25:
+                combined: List[Dict[str, Any]] = []
+                for idx in range(0, len(vals), 25):
+                    sub_in = dict(in_filters)
+                    sub_in[col] = vals[idx : idx + 25]
+                    combined.extend(
+                        fetch_all_rows(
+                            table=table,
+                            columns=columns,
+                            filters=filters,
+                            in_filters=sub_in,
+                            order_by=order_by,
+                            desc=desc,
+                            page_size=page_size,
+                        )
+                    )
+                if order_by and combined:
+                    combined.sort(key=lambda r: r.get(order_by) or 0, reverse=desc)
+                return combined
+
     rows: List[Dict[str, Any]] = []
     offset = 0
 

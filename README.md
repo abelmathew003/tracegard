@@ -116,3 +116,23 @@ backend/.venv/bin/python scripts/run_bot_simulation.py --all --count 1
 cd TraceGuard/backend
 .venv/bin/pytest -v
 ```
+
+---
+
+## Deploying to Vercel (SSR + Serverless FastAPI)
+
+TraceGuard is pre-configured for **Vercel** via [`vercel.json`](vercel.json), [`api/ssr.mjs`](api/ssr.mjs), [`api/index.py`](api/index.py), and the lightweight root [`requirements.txt`](requirements.txt):
+
+1. Import `abelmathew003/tracegard` into Vercel (keep the **Root Directory** as `.`).
+2. Add the following **Environment Variables** in Vercel Project Settings:
+   - `SUPABASE_URL`
+   - `SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `ADMIN_USERNAME`
+   - `ADMIN_PASSWORD`
+   - `JWT_SECRET_KEY`
+3. Deploy:
+   - Page routes (`/`, `/consent`, `/collect`, `/admin`) are **server-side rendered (SSR)** via [`api/ssr.mjs`](api/ssr.mjs) and hydrated on the client.
+   - Backend API endpoints (`/api/*`) run on FastAPI via [`api/index.py`](api/index.py) with REST batch telemetry and CSV/JSON/Metadata exports.
+   - *(Note: Headless Playwright bot simulations require Chromium and should be run against your deployed Vercel URL using `python scripts/run_bot_simulation.py --frontend-url https://your-app.vercel.app`.)*
+

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ShieldAlert,
@@ -22,7 +22,11 @@ function generateParticipantId() {
 
 export default function ConsentPage() {
   const navigate = useNavigate();
-  const [participantId] = useState(() => generateParticipantId());
+  const [participantId, setParticipantId] = useState('P-PENDING');
+
+  useEffect(() => {
+    setParticipantId(generateParticipantId());
+  }, []);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [consentGiven, setConsentGiven] = useState(false);
   const [loading, setLoading] = useState(false);

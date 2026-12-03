@@ -5,16 +5,14 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-import numpy as np
-
 from database import fetch_all_rows, get_supabase
 from preprocessing import (
-    preprocess_browser_dataframe,
-    preprocess_keyboard_dataframe,
-    preprocess_mouse_dataframe,
-    safe_max,
-    safe_mean,
-    safe_std,
+    list_max,
+    list_mean,
+    list_std,
+    preprocess_browser_records,
+    preprocess_keyboard_records,
+    preprocess_mouse_records,
     validate_session_quality,
 )
 
@@ -30,89 +28,78 @@ def extract_session_features(
         session, mouse_rows, keyboard_rows, browser_rows
     )
 
-    mouse_df = preprocess_mouse_dataframe(mouse_rows)
-    kbd_df = preprocess_keyboard_dataframe(keyboard_rows)
-    browser_df = preprocess_browser_dataframe(browser_rows)
+    clean_mouse = preprocess_mouse_records(mouse_rows)
+    clean_kbd = preprocess_keyboard_records(keyboard_rows)
+    clean_browser = preprocess_browser_records(browser_rows)
 
-    # Duration calculation (seconds): prefer explicit session duration, else derive from timestamps
     session_duration = float(session.get("duration") or 0.0)
     if session_duration <= 0.0:
-        all_ts: List[float] = []
-        if not mouse_df.empty:
-            all_ts.extend([float(mouse_df["timestamp"].min()), float(mouse_df["timestamp"].max())])
-        if not kbd_df.empty:
-            all_ts.extend([float(kbd_df["timestamp"].min()), float(kbd_df["timestamp"].max())])
-        if not browser_df.empty:
-            all_ts.extend([float(browser_df["timestamp"].min()), float(browser_df["timestamp"].max())])
+        all_ts = (
+            [r["timestamp"] for r in clean_mouse]
+            + [r["timestamp"] for r in clean_kbd]
+            + [r["timestamp"] for r in clean_browser]
+        )
         if len(all_ts) >= 2:
             session_duration = max(0.0, (max(all_ts) - min(all_ts)) / 1000.0)
 
-    # Mouse kinematics (filtering out zero-delta first rows for speed/curvature stats where appropriate)
-    move_mask = mouse_df["movement_distance"] > 0 if not mouse_df.empty else []
-    active_mouse = mouse_df[move_mask] if not mouse_df.empty and move_mask.any() else mouse_df
+    active_mouse = [r for r in clean_mouse if r["movement_distance"] > 0.0] or clean_mouse
 
-    avg_speed = safe_mean(active_mouse["speed"]) if not active_mouse.empty else 0.0
-    max_speed = safe_max(active_mouse["speed"]) if not active_mouse.empty else 0.0
-    speed_std = safe_std(active_mouse["speed"]) if not active_mouse.empty else 0.0
-    avg_accel = float(np.mean(np.abs(active_mouse["acceleration"]))) if not active_mouse.empty else 0.0
-    avg_jerk = float(np.mean(np.abs(active_mouse["jerk"]))) if not active_mouse.empty else 0.0
-    avg_curvature = safe_mean(active_mouse["curvature"]) if not active_mouse.empty else 0.0
+    speeds = [r["speed"] for r in active_mouse]
+    accels = [abs(r["acceleration"]) for r in active_mouse]
+    jerks = [abs(r["jerk"]) for r in active_mouse]
+    curvs = [r["curvature"] for r in active_mouse]
 
-    # Click intervals from mouse clicks + browser button clicks
-    mouse_clicks = (
-        mouse_df.loc[mouse_df["event_type"] == "click", "click_interval"].dropna()
-        if not mouse_df.empty
-        else []
-    )
-    avg_click_interval = float(np.mean(mouse_clicks)) if len(mouse_clicks) > 0 else 0.0
-    if avg_click_interval == 0.0 and not browser_df.empty:
-        br_clicks = browser_df["click_interval"].dropna()
-        if len(br_clicks) > 0:
-            avg_click_interval = float(np.mean(br_clicks))
+    avg_speed = list_mean(speeds)
+    max_speed = list_max(speeds)
+    speed_std = list_std(speeds)
+    avg_accel = list_mean(accels)
+    avg_jerk = list_mean(jerks)
+    avg_curvature = list_mean(curvs)
 
-    # Keyboard timing features
-    avg_hold = safe_mean(kbd_df["key_hold_duration"]) if not kbd_df.empty else 0.0
-    avg_typing_interval = safe_mean(kbd_df["key_interval"]) if not kbd_df.empty else 0.0
-    avg_pause = safe_mean(kbd_df["pause_duration"]) if not kbd_df.empty else 0.0
-    typing_rhythm_std = safe_std(kbd_df["key_interval"]) if not kbd_df.empty else 0.0
+    mouse_click_intervals = [
+        r["click_interval"]
+        for r in clean_mouse
+        if r.get("event_type") == "click" and r.get("click_interval") is not None
+    ]
+    avg_click_interval = list_mean(mouse_click_intervals)
+    if avg_click_interval == 0.0:
+        br_click_intervals = [
+            r["click_interval"]
+            for r in clean_browser
+            if r.get("click_interval") is not None
+        ]
+        avg_click_interval = list_mean(br_click_intervals)
 
-    keydown_df = kbd_df[kbd_df["event_type"] == "keydown"] if not kbd_df.empty else kbd_df
+    holds = [r["key_hold_duration"] for r in clean_kbd if r.get("key_hold_duration") is not None]
+    ikis = [r["key_interval"] for r in clean_kbd if r.get("key_interval") is not None]
+    pauses = [r["pause_duration"] for r in clean_kbd if r.get("pause_duration") is not None]
+
+    avg_hold = list_mean(holds)
+    avg_typing_interval = list_mean(ikis)
+    avg_pause = list_mean(pauses)
+    typing_rhythm_std = list_std(ikis)
+
+    kd_ts = [r["timestamp"] for r in clean_kbd if r.get("event_type") == "keydown"]
     typing_speed_cpm = 0.0
-    if len(keydown_df) >= 2:
-        typing_span_min = max(
-            1e-4,
-            (float(keydown_df["timestamp"].max()) - float(keydown_df["timestamp"].min())) / 60000.0,
-        )
-        typing_speed_cpm = float(len(keydown_df) / typing_span_min)
+    if len(kd_ts) >= 2:
+        typing_span_min = max(1e-4, (max(kd_ts) - min(kd_ts)) / 60000.0)
+        typing_speed_cpm = float(len(kd_ts) / typing_span_min)
 
-    # Scroll & browser interaction features
-    scroll_events_mouse = (
-        int((mouse_df["event_type"] == "wheel").sum()) if not mouse_df.empty else 0
-    )
-    scroll_events_browser = (
-        int((browser_df["event_type"] == "scroll").sum()) if not browser_df.empty else 0
-    )
-    total_scrolls = scroll_events_mouse + scroll_events_browser
-    scroll_frequency = (
-        float(total_scrolls / session_duration) if session_duration > 0 else 0.0
-    )
-    avg_scroll_speed = (
-        safe_mean(browser_df.loc[browser_df["event_type"] == "scroll", "scroll_speed"])
-        if not browser_df.empty and (browser_df["event_type"] == "scroll").any()
-        else 0.0
-    )
+    scroll_mouse = sum(1 for r in clean_mouse if r.get("event_type") == "wheel")
+    scroll_browser_rows = [r for r in clean_browser if r.get("event_type") == "scroll"]
+    total_scrolls = scroll_mouse + len(scroll_browser_rows)
+    scroll_frequency = float(total_scrolls / session_duration) if session_duration > 0 else 0.0
+    avg_scroll_speed = list_mean([r["scroll_speed"] for r in scroll_browser_rows])
 
     mouse_count = len(mouse_rows)
-    click_count = (
-        int((mouse_df["event_type"] == "click").sum()) if not mouse_df.empty else 0
-    ) + (
-        int((browser_df["event_type"] == "button_click").sum()) if not browser_df.empty else 0
+    click_count = sum(1 for r in clean_mouse if r.get("event_type") == "click") + sum(
+        1 for r in clean_browser if r.get("event_type") == "button_click"
     )
     keyboard_count = len(keyboard_rows)
     browser_count = len(browser_rows)
     total_interactions = mouse_count + keyboard_count + browser_count
 
-    feature_record = {
+    return {
         "session_id": session["session_id"],
         "average_speed": round(avg_speed, 4),
         "maximum_speed": round(max_speed, 4),
@@ -142,7 +129,6 @@ def extract_session_features(
         "label": session["session_label"],
         "processed_at": datetime.now(timezone.utc).isoformat(),
     }
-    return feature_record
 
 
 def process_and_store_session_features(session_id: str) -> Dict[str, Any]:
@@ -159,7 +145,6 @@ def process_and_store_session_features(session_id: str) -> Dict[str, Any]:
 
     features = extract_session_features(session, mouse_rows, keyboard_rows, browser_rows)
 
-    # Update session aggregate counters and quality diagnostics
     sb.table("sessions").update(
         {
             "mouse_event_count": features["mouse_event_count"],
@@ -174,6 +159,5 @@ def process_and_store_session_features(session_id: str) -> Dict[str, Any]:
         }
     ).eq("session_id", session_id).execute()
 
-    # Upsert extracted_features (keeps processed features cleanly separated from raw tables)
     sb.table("extracted_features").upsert(features, on_conflict="session_id").execute()
     return features

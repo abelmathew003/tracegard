@@ -56,8 +56,16 @@ const CHART_TOOLTIP_STYLE = {
 };
 
 export default function AdminDashboard() {
-  const [authenticated, setAuthenticated] = useState(Boolean(getAdminToken()));
+  const [authenticated, setAuthenticated] = useState(false);
+  const [hasMounted, setHasMounted] = useState(false);
   const [adminUser, setAdminUser] = useState(null);
+
+  useEffect(() => {
+    setHasMounted(true);
+    if (getAdminToken()) {
+      setAuthenticated(true);
+    }
+  }, []);
 
   const [stats, setStats] = useState(null);
   const [sessions, setSessions] = useState([]);
@@ -191,8 +199,10 @@ export default function AdminDashboard() {
   async function handleExport(kind) {
     setExportNotice('');
     try {
-      await downloadProtectedExport(kind, exportLabel, exportCompletedOnly);
-      setExportNotice(`Downloaded '${kind}' (${exportLabel}) successfully.`);
+      const info = await downloadProtectedExport(kind, exportLabel, exportCompletedOnly);
+      setExportNotice(
+        `Downloaded ${info.filename} (${info.bytes.toLocaleString()} bytes) successfully.`
+      );
     } catch (err) {
       setExportNotice(`Export failed: ${err.message}`);
     }

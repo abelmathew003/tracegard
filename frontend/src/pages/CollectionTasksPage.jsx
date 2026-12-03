@@ -89,8 +89,7 @@ export default function CollectionTasksPage() {
   const [session, setSession] = useState(() => {
     if (isBotMode) return null;
     if (location.state?.session) return location.state.session;
-    const saved = sessionStorage.getItem('traceguard_active_session');
-    return saved ? JSON.parse(saved) : null;
+    return null;
   });
 
   const [taskIdx, setTaskIdx] = useState(0);
@@ -112,7 +111,7 @@ export default function CollectionTasksPage() {
   const [zoneVisited, setZoneVisited] = useState({ slow: false, fast: false });
 
   const [prompts, setPrompts] = useState(FALLBACK_PROMPTS);
-  const [promptIdx] = useState(() => Math.floor(Math.random() * 2));
+  const [promptIdx, setPromptIdx] = useState(0);
   const [typedPreviewLength, setTypedPreviewLength] = useState(0);
 
   const [activeBrowserTab, setActiveBrowserTab] = useState(0);
@@ -131,8 +130,32 @@ export default function CollectionTasksPage() {
   const sessionManagerRef = useRef(null);
   const typingInputRef = useRef(null);
 
-  // Random positions for Module A4 generated once per session
-  const randomPositions = useMemo(() => {
+  const [randomPositions, setRandomPositions] = useState([
+    { left: '16%', top: '20%' },
+    { left: '72%', top: '22%' },
+    { left: '45%', top: '48%' },
+    { left: '20%', top: '74%' },
+    { left: '74%', top: '72%' },
+  ]);
+
+  // Restore consented session from sessionStorage or redirect human users without consent
+  useEffect(() => {
+    if (isBotMode || session || withdrawn || completedResult || typeof window === 'undefined') return;
+    const saved = window.sessionStorage.getItem('traceguard_active_session');
+    if (saved) {
+      try {
+        setSession(JSON.parse(saved));
+        return;
+      } catch {
+        // ignore invalid json
+      }
+    }
+    navigate('/consent', { replace: true });
+  }, [isBotMode, session, withdrawn, completedResult, navigate]);
+
+  // Randomize prompt and button positions strictly on client after hydration
+  useEffect(() => {
+    setPromptIdx(Math.floor(Math.random() * 4));
     const slots = [
       { left: 10 + Math.random() * 14, top: 14 + Math.random() * 18 },
       { left: 66 + Math.random() * 18, top: 12 + Math.random() * 18 },
@@ -140,15 +163,10 @@ export default function CollectionTasksPage() {
       { left: 12 + Math.random() * 18, top: 68 + Math.random() * 16 },
       { left: 68 + Math.random() * 16, top: 66 + Math.random() * 16 },
     ];
-    return slots.map((s) => ({ left: `${s.left.toFixed(1)}%`, top: `${s.top.toFixed(1)}%` }));
+    setRandomPositions(
+      slots.map((s) => ({ left: `${s.left.toFixed(1)}%`, top: `${s.top.toFixed(1)}%` }))
+    );
   }, [session?.session_id]);
-
-  // Redirect human users without consent
-  useEffect(() => {
-    if (!isBotMode && !session && !withdrawn && !completedResult) {
-      navigate('/consent', { replace: true });
-    }
-  }, [isBotMode, session, withdrawn, completedResult, navigate]);
 
   // Fetch random non-sensitive practice prompts
   useEffect(() => {

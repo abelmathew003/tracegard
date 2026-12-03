@@ -16,22 +16,22 @@ from fastapi import (
     FastAPI,
     HTTPException,
     Query,
+    Response,
     WebSocket,
     WebSocketDisconnect,
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 
 from auth import create_access_token, require_admin, verify_admin_credentials
-from bot_simulator import run_single_bot_session
 from browser_tracker import normalize_browser_events
 from database import check_database_health, fetch_all_rows, get_supabase, insert_in_chunks
 from export import (
     build_complete_json_bundle,
-    build_export_dataframe,
-    dataframe_to_csv_bytes,
+    build_export_rows,
     get_metadata_payload,
+    rows_to_csv_bytes,
     sync_dataset_to_disk,
 )
 from feature_extraction import process_and_store_session_features
@@ -67,6 +67,8 @@ cors_origins = [
     for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
     if o.strip()
 ]
+if os.getenv("VERCEL_URL"):
+    cors_origins.append(f"https://{os.getenv('VERCEL_URL')}")
 
 app.add_middleware(
     CORSMiddleware,
@@ -74,6 +76,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 
@@ -621,6 +624,8 @@ async def _run_bot_batch_background(
     sim_type: BotSimulationType,
     frontend_url: Optional[str],
 ) -> None:
+    from bot_simulator import run_single_bot_session
+
     for rid in run_ids:
         try:
             await run_single_bot_session(sim_type, frontend_url=frontend_url, run_id=rid)
@@ -636,6 +641,17 @@ async def trigger_bot_simulation(
     admin: Dict[str, Any] = Depends(require_admin),
 ) -> Dict[str, Any]:
     """Queue one or more controlled Playwright bot simulation runs against the live app."""
+    try:
+        import playwright  # noqa: F401
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=501,
+            detail=(
+                "Playwright headless Chromium is not available inside this serverless runtime. "
+                "Run `python scripts/run_bot_simulation.py` locally or on a worker host targeting your deployed URL."
+            ),
+        ) from exc
+
     sb = get_supabase()
     run_ids: List[str] = []
     records: List[Dict[str, Any]] = []
@@ -685,10 +701,13 @@ def export_dataset(
     """Protected ML dataset export endpoint supporting CSV, JSON, and metadata downloads."""
     if dataset_kind == "metadata":
         payload = get_metadata_payload()
-        return JSONResponse(
-            content=payload,
+        json_bytes = json.dumps(payload, indent=2).encode("utf-8")
+        return Response(
+            content=json_bytes,
+            media_type="application/json; charset=utf-8",
             headers={
-                "Content-Disposition": 'attachment; filename="traceguard_dataset_metadata.json"'
+                "Content-Disposition": 'attachment; filename="traceguard_dataset_metadata.json"',
+                "Cache-Control": "no-store",
             },
         )
 
@@ -698,22 +717,28 @@ def export_dataset(
         )
         json_bytes = json.dumps(bundle, indent=2, default=str).encode("utf-8")
         fname = f"traceguard_complete_dataset_{label_filter.lower()}.json"
-        return StreamingResponse(
-            io.BytesIO(json_bytes),
-            media_type="application/json",
-            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        return Response(
+            content=json_bytes,
+            media_type="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{fname}"',
+                "Cache-Control": "no-store",
+            },
         )
 
-    df, fname = build_export_dataframe(
+    columns, rows, fname = build_export_rows(
         dataset_kind=dataset_kind,
         label_filter=label_filter,
         completed_only=completed_only,
     )
-    csv_bytes = dataframe_to_csv_bytes(df)
-    return StreamingResponse(
-        io.BytesIO(csv_bytes),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    csv_bytes = rows_to_csv_bytes(columns, rows)
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

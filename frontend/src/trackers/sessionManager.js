@@ -94,6 +94,16 @@ export class SessionManager {
   }
 
   _connectWebSocket() {
+    if (typeof window === 'undefined') return;
+    const isLocal =
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const wsEnabled = isLocal || import.meta.env.VITE_ENABLE_WS === 'true';
+    if (!wsEnabled) {
+      this.wsReady = false;
+      if (this.onWsStatusChange) this.onWsStatusChange('rest_fallback');
+      return;
+    }
+
     try {
       const ws = new WebSocket(buildWsUrl(this.sessionId));
       this.ws = ws;

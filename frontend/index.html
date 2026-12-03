@@ -4,9 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TRACEGUARD | Multimodal Behavioural Intelligence for Bot Detection</title>
+    <meta
+      name="description"
+      content="TraceGuard is an AI-powered behavioural analysis platform studying mouse movements, keyboard timing, browser interactions, and session patterns to distinguish humans from bots."
+    />
   </head>
   <body class="bg-[#020611] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <div id="root"><!--ssr-outlet--></div>
+    <script type="module" src="/src/entry-client.jsx"></script>
   </body>
 </html>

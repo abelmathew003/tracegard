@@ -3,15 +3,18 @@ const API_BASE = import.meta.env.VITE_API_BASE || '';
 const TOKEN_STORAGE_KEY = 'traceguard_admin_token';
 
 export function getAdminToken() {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  if (typeof window === 'undefined') return null;
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
 export function setAdminToken(token) {
-  localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
 }
 
 export function clearAdminToken() {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
 export async function apiRequest(path, options = {}) {
@@ -54,31 +57,57 @@ export async function apiRequest(path, options = {}) {
 
 export async function downloadProtectedExport(datasetKind, labelFilter = 'ALL', completedOnly = false) {
   const token = getAdminToken();
+  if (!token) {
+    throw new Error('Administrator session expired. Please sign in again.');
+  }
+
   const params = new URLSearchParams({
     label_filter: labelFilter,
     completed_only: String(completedOnly),
   });
+
   const res = await fetch(`${API_BASE}/api/export/${datasetKind}?${params.toString()}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
   });
 
   if (!res.ok) {
-    throw new Error(`Export failed with status ${res.status}`);
+    let detail = `Export failed (${res.status})`;
+    try {
+      const errJson = await res.json();
+      detail = errJson.detail || detail;
+    } catch {
+      // ignore non-json body
+    }
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
   }
 
-  const blob = await res.blob();
+  const textOrBlob = await res.blob();
   const disp = res.headers.get('content-disposition') || '';
-  const match = disp.match(/filename="([^"]+)"/);
-  const filename = match ? match[1] : `traceguard_${datasetKind}.csv`;
+  const match = disp.match(/filename="?([^"]+)"?/i);
+  const ext = datasetKind === 'complete_json' || datasetKind === 'metadata' ? 'json' : 'csv';
+  const filename = match ? match[1] : `traceguard_${datasetKind}_${labelFilter.toLowerCase()}.${ext}`;
 
-  const url = URL.createObjectURL(blob);
+  const url = window.URL.createObjectURL(textOrBlob);
   const a = document.createElement('a');
+  a.style.display = 'none';
   a.href = url;
   a.download = filename;
+  a.rel = 'noopener noreferrer';
   document.body.appendChild(a);
   a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+
+  // Delay cleanup so browsers never cancel large/async blob saves
+  window.setTimeout(() => {
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  }, 10000);
+
+  return { filename, bytes: textOrBlob.size };
 }
 
 export function buildWsUrl(sessionId) {
