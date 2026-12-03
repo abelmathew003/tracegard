@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background: radial-gradient(circle at 15% 10%, rgba(6, 182, 212, 0.08), transparent 35%),
+                radial-gradient(circle at 85% 15%, rgba(59, 130, 246, 0.09), transparent 40%),
+                #020611;
+    min-height: 100vh;
+  }
+}
+
+.cyber-grid {
+  background-image:
+    linear-gradient(to right, rgba(59, 130, 246, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(6, 182, 212, 0.06) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.tg-card {
+  @apply bg-[#091229]/90 border border-slate-800/90 rounded-xl backdrop-blur-md shadow-lg shadow-black/30;
+}
+
+.tg-card-hover {
+  @apply tg-card transition-all duration-300 hover:border-cyan-500/40 hover:shadow-cyan-950/30 hover:-translate-y-0.5;
+}
